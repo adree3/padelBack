@@ -44,12 +44,6 @@ public abstract class BaseAuditableEntity {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
-    @Column(name = "deleted_at")
-    private LocalDateTime deletedAt;
-
-    @Column(name = "activo_flag", insertable = false, updatable = false)
-    private Byte activoFlag;
-
     @CreatedBy
     @Column(name = "created_by", updatable = false)
     private Long createdBy;

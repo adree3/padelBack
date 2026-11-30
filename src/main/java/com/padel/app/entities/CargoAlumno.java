@@ -25,7 +25,7 @@ import java.util.List;
 @NoArgsConstructor
 @Entity
 @Table(name = "cargos_alumno")
-public class CargoAlumno extends BaseAuditableEntity {
+public class CargoAlumno extends BaseMutableEntity {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "entrenador_id", nullable = false)

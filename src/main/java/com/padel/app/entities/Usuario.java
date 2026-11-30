@@ -17,7 +17,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 @Entity
 @Table(name = "usuarios")
-public class Usuario extends BaseAuditableEntity {
+public class Usuario extends BaseMutableEntity {
 
     @Column(name = "dni", nullable = false, unique = true, length = 20)
     private String dni;

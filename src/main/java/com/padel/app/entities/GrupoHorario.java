@@ -25,7 +25,7 @@ import java.util.List;
 @NoArgsConstructor
 @Entity
 @Table(name = "grupos_horarios")
-public class GrupoHorario extends BaseAuditableEntity {
+public class GrupoHorario extends BaseMutableEntity {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "entrenador_id", nullable = false)

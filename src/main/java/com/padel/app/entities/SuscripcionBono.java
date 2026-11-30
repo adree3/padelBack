@@ -22,7 +22,7 @@ import java.time.LocalDate;
 @NoArgsConstructor
 @Entity
 @Table(name = "suscripciones_bonos_alumno")
-public class SuscripcionBono extends BaseAuditableEntity {
+public class SuscripcionBono extends BaseMutableEntity {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "entrenador_id", nullable = false)

@@ -17,7 +17,7 @@ import java.math.BigDecimal;
 @NoArgsConstructor
 @Entity
 @Table(name = "grupos_alumnos_fijos")
-public class GrupoAlumnoFijo extends BaseAuditableEntity {
+public class GrupoAlumnoFijo extends BaseMutableEntity {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "grupo_horario_id", nullable = false)
