@@ -1,6 +1,8 @@
 package com.padel.app.services;
 
 import com.padel.app.config.TenantContext;
+import com.padel.app.dtos.ActualizarAlumnoFijoRequest;
+import com.padel.app.dtos.ActualizarGrupoHorarioRequest;
 import com.padel.app.dtos.AsignarAlumnoFijoRequest;
 import com.padel.app.dtos.CrearGrupoHorarioRequest;
 import com.padel.app.dtos.GrupoAlumnoFijoDto;
@@ -24,6 +26,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -74,18 +79,12 @@ public class GrupoHorarioServiceImpl implements GrupoHorarioService {
     public GrupoHorarioDto crearGrupo(CrearGrupoHorarioRequest request) {
         Long entrenadorId = TenantContext.getRequiredTenantId();
 
-        if (!request.horaFin().isAfter(request.horaInicio())) {
-            throw new NegocioException(
-                    "La hora de fin debe ser posterior a la hora de inicio",
-                    HttpStatus.BAD_REQUEST
-            );
-        }
-        if (request.fechaFinVigencia() != null && request.fechaFinVigencia().isBefore(request.fechaInicioVigencia())) {
-            throw new NegocioException(
-                    "La fecha de fin de vigencia no puede ser anterior a la fecha de inicio",
-                    HttpStatus.BAD_REQUEST
-            );
-        }
+        validarRangosTemporales(
+                request.horaInicio(),
+                request.horaFin(),
+                request.fechaInicioVigencia(),
+                request.fechaFinVigencia()
+        );
 
         Entrenador entrenador = entrenadorRepository.findByIdAndDeletedAtIsNull(entrenadorId)
                 .orElseThrow(() -> new EntityNotFoundException("Entrenador no encontrado con id: " + entrenadorId));
@@ -102,6 +101,17 @@ public class GrupoHorarioServiceImpl implements GrupoHorarioService {
             );
         }
 
+        validarSinSolapamientoHorario(
+                entrenadorId,
+                request.pistaId(),
+                request.diaSemana(),
+                request.horaInicio(),
+                request.horaFin(),
+                request.fechaInicioVigencia(),
+                request.fechaFinVigencia(),
+                null
+        );
+
         GrupoHorario grupo = grupoHorarioMapper.aEntidad(request);
         grupo.setEntrenador(entrenador);
         grupo.setPista(pista);
@@ -109,6 +119,98 @@ public class GrupoHorarioServiceImpl implements GrupoHorarioService {
 
         GrupoHorario grupoGuardado = grupoHorarioRepository.save(grupo);
         return grupoHorarioMapper.aDto(grupoGuardado, List.of());
+    }
+
+    @Override
+    @Transactional
+    public GrupoHorarioDto actualizarGrupo(Long grupoId, ActualizarGrupoHorarioRequest request) {
+        Long entrenadorId = TenantContext.getRequiredTenantId();
+
+        validarRangosTemporales(
+                request.horaInicio(),
+                request.horaFin(),
+                request.fechaInicioVigencia(),
+                request.fechaFinVigencia()
+        );
+
+        GrupoHorario grupo = grupoHorarioRepository.findByIdAndEntrenadorIdAndDeletedAtIsNull(grupoId, entrenadorId)
+                .orElseThrow(() -> new EntityNotFoundException("Grupo horario no encontrado con id: " + grupoId));
+
+        Pista pista = pistaRepository.findByIdAndEntrenadorIdAndDeletedAtIsNull(request.pistaId(), entrenadorId)
+                .orElseThrow(() -> new EntityNotFoundException("Pista no encontrada con id: " + request.pistaId()));
+
+        int capacidadFinal = request.capacidad();
+        if (capacidadFinal > pista.getCapacidadMaxima()) {
+            throw new NegocioException(
+                    "La capacidad del grupo (" + capacidadFinal
+                            + ") supera la capacidad máxima de la pista (" + pista.getCapacidadMaxima() + ")",
+                    HttpStatus.BAD_REQUEST
+            );
+        }
+
+        List<GrupoAlumnoFijo> alumnosActivos = grupoAlumnoFijoRepository
+                .findActivosPorGrupoYEntrenador(grupoId, entrenadorId);
+
+        int maxPosicionOcupada = alumnosActivos.stream()
+                .mapToInt(gaf -> gaf.getPosicionPista().intValue())
+                .max()
+                .orElse(0);
+        int capacidadMinimaRequerida = Math.max(alumnosActivos.size(), maxPosicionOcupada);
+
+        if (capacidadFinal < capacidadMinimaRequerida) {
+            throw new NegocioException(
+                    "No se puede reducir la capacidad a " + capacidadFinal
+                            + " porque hay alumnos asignados hasta la posición " + capacidadMinimaRequerida
+                            + ". Reubica o retira primero a esos alumnos.",
+                    HttpStatus.CONFLICT
+            );
+        }
+
+        validarSinSolapamientoHorario(
+                entrenadorId,
+                request.pistaId(),
+                request.diaSemana(),
+                request.horaInicio(),
+                request.horaFin(),
+                request.fechaInicioVigencia(),
+                request.fechaFinVigencia(),
+                grupoId
+        );
+
+        grupo.setPista(pista);
+        grupo.setNombreGrupo(request.nombreGrupo().trim());
+        grupo.setDiaSemana(request.diaSemana());
+        grupo.setHoraInicio(request.horaInicio());
+        grupo.setHoraFin(request.horaFin());
+        grupo.setCapacidad(capacidadFinal);
+        grupo.setModalidadCobro(request.modalidadCobro());
+        grupo.setPrecioReferencia(request.precioReferencia());
+        grupo.setFechaInicioVigencia(request.fechaInicioVigencia());
+        grupo.setFechaFinVigencia(request.fechaFinVigencia());
+
+        GrupoHorario grupoGuardado = grupoHorarioRepository.save(grupo);
+        List<GrupoAlumnoFijoDto> alumnosDtos = grupoAlumnoFijoMapper.aListaDto(alumnosActivos);
+        return grupoHorarioMapper.aDto(grupoGuardado, alumnosDtos);
+    }
+
+    @Override
+    @Transactional
+    public void eliminarGrupo(Long grupoId) {
+        Long entrenadorId = TenantContext.getRequiredTenantId();
+
+        GrupoHorario grupo = grupoHorarioRepository.findByIdAndEntrenadorIdAndDeletedAtIsNull(grupoId, entrenadorId)
+                .orElseThrow(() -> new EntityNotFoundException("Grupo horario no encontrado con id: " + grupoId));
+
+        LocalDateTime ahora = LocalDateTime.now();
+        List<GrupoAlumnoFijo> alumnosActivos = grupoAlumnoFijoRepository
+                .findActivosPorGrupoYEntrenador(grupoId, entrenadorId);
+        if (!alumnosActivos.isEmpty()) {
+            alumnosActivos.forEach(asignacion -> asignacion.setDeletedAt(ahora));
+            grupoAlumnoFijoRepository.saveAll(alumnosActivos);
+        }
+
+        grupo.setDeletedAt(ahora);
+        grupoHorarioRepository.save(grupo);
     }
 
     @Override
@@ -162,5 +264,135 @@ public class GrupoHorarioServiceImpl implements GrupoHorarioService {
 
         GrupoAlumnoFijo guardada = grupoAlumnoFijoRepository.save(asignacion);
         return grupoAlumnoFijoMapper.aDto(guardada);
+    }
+
+    @Override
+    @Transactional
+    public GrupoAlumnoFijoDto actualizarAlumnoFijo(
+            Long grupoId,
+            Long asignacionId,
+            ActualizarAlumnoFijoRequest request
+    ) {
+        Long entrenadorId = TenantContext.getRequiredTenantId();
+
+        GrupoAlumnoFijo asignacion = grupoAlumnoFijoRepository
+                .findActivoPorIdGrupoYEntrenador(asignacionId, grupoId, entrenadorId)
+                .orElseThrow(() -> new EntityNotFoundException(
+                        "Asignación de alumno fijo no encontrada con id: " + asignacionId
+                ));
+
+        GrupoHorario grupo = asignacion.getGrupoHorario();
+        if (request.posicionPista() > grupo.getCapacidad()) {
+            throw new NegocioException(
+                    "La posición de pista " + request.posicionPista()
+                            + " excede la capacidad configurada del grupo (" + grupo.getCapacidad() + ")",
+                    HttpStatus.BAD_REQUEST
+            );
+        }
+
+        if (grupoAlumnoFijoRepository.existsByGrupoHorarioIdAndPosicionPistaAndIdNotAndDeletedAtIsNull(
+                grupoId, request.posicionPista(), asignacionId
+        )) {
+            throw new NegocioException(
+                    "La posición de pista " + request.posicionPista() + " ya está ocupada por otro alumno en este grupo",
+                    HttpStatus.CONFLICT
+            );
+        }
+
+        asignacion.setPosicionPista(request.posicionPista());
+        asignacion.setPrecioPersonalizado(request.precioPersonalizado());
+
+        GrupoAlumnoFijo guardada = grupoAlumnoFijoRepository.save(asignacion);
+        return grupoAlumnoFijoMapper.aDto(guardada);
+    }
+
+    @Override
+    @Transactional
+    public void eliminarAlumnoFijo(Long grupoId, Long asignacionId) {
+        Long entrenadorId = TenantContext.getRequiredTenantId();
+
+        GrupoAlumnoFijo asignacion = grupoAlumnoFijoRepository
+                .findActivoPorIdGrupoYEntrenador(asignacionId, grupoId, entrenadorId)
+                .orElseThrow(() -> new EntityNotFoundException(
+                        "Asignación de alumno fijo no encontrada con id: " + asignacionId
+                ));
+
+        asignacion.setDeletedAt(LocalDateTime.now());
+        grupoAlumnoFijoRepository.save(asignacion);
+    }
+
+    private void validarRangosTemporales(
+            LocalTime horaInicio,
+            LocalTime horaFin,
+            LocalDate fechaInicioVigencia,
+            LocalDate fechaFinVigencia
+    ) {
+        if (!horaFin.isAfter(horaInicio)) {
+            throw new NegocioException(
+                    "La hora de fin debe ser posterior a la hora de inicio",
+                    HttpStatus.BAD_REQUEST
+            );
+        }
+        if (fechaFinVigencia != null && fechaFinVigencia.isBefore(fechaInicioVigencia)) {
+            throw new NegocioException(
+                    "La fecha de fin de vigencia no puede ser anterior a la fecha de inicio",
+                    HttpStatus.BAD_REQUEST
+            );
+        }
+    }
+
+    private void validarSinSolapamientoHorario(
+            Long entrenadorId,
+            Long pistaId,
+            Integer diaSemana,
+            LocalTime horaInicio,
+            LocalTime horaFin,
+            LocalDate fechaInicioVigencia,
+            LocalDate fechaFinVigencia,
+            Long grupoIdAExcluir
+    ) {
+        List<GrupoHorario> gruposMismoDia = grupoHorarioRepository
+                .findByEntrenadorIdAndDiaSemanaAndDeletedAtIsNull(entrenadorId, diaSemana);
+
+        for (GrupoHorario existente : gruposMismoDia) {
+            if (grupoIdAExcluir != null && existente.getId().equals(grupoIdAExcluir)) {
+                continue;
+            }
+            boolean solapanHoras = existente.getHoraInicio().isBefore(horaFin)
+                    && horaInicio.isBefore(existente.getHoraFin());
+            if (!solapanHoras) {
+                continue;
+            }
+            if (!seSolapanVigencias(
+                    existente.getFechaInicioVigencia(),
+                    existente.getFechaFinVigencia(),
+                    fechaInicioVigencia,
+                    fechaFinVigencia
+            )) {
+                continue;
+            }
+
+            boolean mismaPista = existente.getPista().getId().equals(pistaId);
+            String prefijo = mismaPista
+                    ? "Ya existe un grupo en esa misma pista (" + existente.getPista().getNombre() + ")"
+                    : "Ya tienes otro grupo programado en ese horario en " + existente.getPista().getNombre();
+
+            throw new NegocioException(
+                    prefijo + ": \"" + existente.getNombreGrupo() + "\" ("
+                            + existente.getHoraInicio() + " - " + existente.getHoraFin() + ")",
+                    HttpStatus.CONFLICT
+            );
+        }
+    }
+
+    private boolean seSolapanVigencias(
+            LocalDate inicioA,
+            LocalDate finA,
+            LocalDate inicioB,
+            LocalDate finB
+    ) {
+        LocalDate finEfectivoA = finA != null ? finA : LocalDate.MAX;
+        LocalDate finEfectivoB = finB != null ? finB : LocalDate.MAX;
+        return !inicioA.isAfter(finEfectivoB) && !inicioB.isAfter(finEfectivoA);
     }
 }

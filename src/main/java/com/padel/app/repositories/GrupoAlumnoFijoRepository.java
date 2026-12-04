@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface GrupoAlumnoFijoRepository extends JpaRepository<GrupoAlumnoFijo, Long> {
 
@@ -50,5 +51,28 @@ public interface GrupoAlumnoFijoRepository extends JpaRepository<GrupoAlumnoFijo
 
     boolean existsByGrupoHorarioIdAndPosicionPistaAndDeletedAtIsNull(Long grupoHorarioId, Byte posicionPista);
 
+    boolean existsByGrupoHorarioIdAndPosicionPistaAndIdNotAndDeletedAtIsNull(
+            Long grupoHorarioId,
+            Byte posicionPista,
+            Long id
+    );
+
     long countByGrupoHorarioIdAndDeletedAtIsNull(Long grupoHorarioId);
+
+    @EntityGraph(attributePaths = {"alumno", "grupoHorario"})
+    @Query("""
+            SELECT gaf
+            FROM GrupoAlumnoFijo gaf
+            JOIN gaf.grupoHorario gh
+            WHERE gaf.id = :asignacionId
+              AND gh.id = :grupoHorarioId
+              AND gh.entrenador.id = :entrenadorId
+              AND gh.deletedAt IS NULL
+              AND gaf.deletedAt IS NULL
+            """)
+    Optional<GrupoAlumnoFijo> findActivoPorIdGrupoYEntrenador(
+            @Param("asignacionId") Long asignacionId,
+            @Param("grupoHorarioId") Long grupoHorarioId,
+            @Param("entrenadorId") Long entrenadorId
+    );
 }

@@ -14,4 +14,7 @@ public interface GrupoHorarioRepository extends JpaRepository<GrupoHorario, Long
 
     @EntityGraph(attributePaths = {"pista", "pista.club"})
     Optional<GrupoHorario> findByIdAndEntrenadorIdAndDeletedAtIsNull(Long id, Long entrenadorId);
+
+    @EntityGraph(attributePaths = {"pista"})
+    List<GrupoHorario> findByEntrenadorIdAndDiaSemanaAndDeletedAtIsNull(Long entrenadorId, Integer diaSemana);
 }
