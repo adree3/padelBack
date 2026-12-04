@@ -14,7 +14,12 @@ public interface AlumnoRepository extends JpaRepository<Alumno, Long> {
     @EntityGraph(attributePaths = {"responsablePago"})
     Optional<Alumno> findConResponsableByIdAndEntrenadorIdAndDeletedAtIsNull(Long id, Long entrenadorId);
 
+    @EntityGraph(attributePaths = {"responsablePago"})
+    Optional<Alumno> findConResponsableByUuidAndEntrenadorIdAndDeletedAtIsNull(String uuid, Long entrenadorId);
+
     List<Alumno> findByEntrenadorIdAndDeletedAtIsNullOrderByApellidosAscNombreAsc(Long entrenadorId);
 
     boolean existsByEntrenadorIdAndDniAndDeletedAtIsNull(Long entrenadorId, String dni);
+
+    boolean existsByEntrenadorIdAndDniAndIdNotAndDeletedAtIsNull(Long entrenadorId, String dni, Long id);
 }

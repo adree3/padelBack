@@ -3,6 +3,7 @@ package com.padel.app.dtos;
 import com.padel.app.entities.enums.ModalidadPago;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 public record AlumnoDto(
         Long id,
@@ -18,6 +19,7 @@ public record AlumnoDto(
         BigDecimal saldoActual,
         Integer clasesRecuperarDisponibles,
         String pagadorHabitualNombre,
-        Long responsablePagoId
+        Long responsablePagoId,
+        LocalDateTime createdAt
 ) {
 }

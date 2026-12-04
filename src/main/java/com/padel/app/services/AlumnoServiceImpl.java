@@ -1,6 +1,7 @@
 package com.padel.app.services;
 
 import com.padel.app.config.TenantContext;
+import com.padel.app.dtos.ActualizarAlumnoRequest;
 import com.padel.app.dtos.AlumnoDto;
 import com.padel.app.dtos.CrearAlumnoRequest;
 import com.padel.app.entities.Alumno;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
@@ -33,6 +35,16 @@ public class AlumnoServiceImpl implements AlumnoService {
         List<Alumno> alumnos = alumnoRepository
                 .findByEntrenadorIdAndDeletedAtIsNullOrderByApellidosAscNombreAsc(entrenadorId);
         return alumnoMapper.aListaDto(alumnos);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AlumnoDto obtenerAlumnoPorUuid(String uuid) {
+        Long entrenadorId = TenantContext.getRequiredTenantId();
+        Alumno alumno = alumnoRepository
+                .findConResponsableByUuidAndEntrenadorIdAndDeletedAtIsNull(uuid, entrenadorId)
+                .orElseThrow(() -> new EntityNotFoundException("Alumno no encontrado con uuid: " + uuid));
+        return alumnoMapper.aDto(alumno);
     }
 
     @Override
@@ -54,16 +66,7 @@ public class AlumnoServiceImpl implements AlumnoService {
             }
         }
 
-        Alumno responsablePago = null;
-        if (request.responsablePagoId() != null) {
-            responsablePago = alumnoRepository
-                    .findByIdAndEntrenadorIdAndDeletedAtIsNull(request.responsablePagoId(), entrenadorId)
-                    .orElseThrow(() -> new NegocioException(
-                            "El responsable de pago con id " + request.responsablePagoId()
-                                    + " no existe o no pertenece al entrenador actual",
-                            HttpStatus.BAD_REQUEST
-                    ));
-        }
+        Alumno responsablePago = resolverResponsablePago(request.responsablePagoId(), entrenadorId, null);
 
         Alumno alumno = alumnoMapper.aEntidad(request);
         alumno.setEntrenador(entrenador);
@@ -76,6 +79,77 @@ public class AlumnoServiceImpl implements AlumnoService {
 
         Alumno alumnoGuardado = alumnoRepository.save(alumno);
         return alumnoMapper.aDto(alumnoGuardado);
+    }
+
+    @Override
+    @Transactional
+    public AlumnoDto actualizarAlumnoPorUuid(String uuid, ActualizarAlumnoRequest request) {
+        Long entrenadorId = TenantContext.getRequiredTenantId();
+
+        Alumno alumno = alumnoRepository
+                .findConResponsableByUuidAndEntrenadorIdAndDeletedAtIsNull(uuid, entrenadorId)
+                .orElseThrow(() -> new EntityNotFoundException("Alumno no encontrado con uuid: " + uuid));
+
+        String dniNormalizado = normalizarTextoOpcional(request.dni());
+        if (dniNormalizado != null) {
+            dniNormalizado = dniNormalizado.toUpperCase();
+            if (alumnoRepository.existsByEntrenadorIdAndDniAndIdNotAndDeletedAtIsNull(
+                    entrenadorId, dniNormalizado, alumno.getId())) {
+                throw new NegocioException(
+                        "Ya existe otro alumno activo con el DNI: " + dniNormalizado,
+                        HttpStatus.CONFLICT
+                );
+            }
+        }
+
+        Alumno responsablePago = resolverResponsablePago(request.responsablePagoId(), entrenadorId, alumno.getId());
+
+        alumno.setNombre(request.nombre().trim());
+        alumno.setApellidos(request.apellidos().trim());
+        alumno.setApodo(normalizarTextoOpcional(request.apodo()));
+        alumno.setDni(dniNormalizado);
+        alumno.setTelefono(normalizarTextoOpcional(request.telefono()));
+        String emailNormalizado = normalizarTextoOpcional(request.email());
+        alumno.setEmail(emailNormalizado != null ? emailNormalizado.toLowerCase() : null);
+        alumno.setNivelJuego(normalizarTextoOpcional(request.nivelJuego()));
+        alumno.setModalidadPagoDefecto(request.modalidadPagoDefecto());
+        alumno.setPagadorHabitualNombre(normalizarTextoOpcional(request.pagadorHabitualNombre()));
+        alumno.setResponsablePago(responsablePago);
+
+        Alumno alumnoActualizado = alumnoRepository.save(alumno);
+        return alumnoMapper.aDto(alumnoActualizado);
+    }
+
+    @Override
+    @Transactional
+    public void eliminarAlumnoPorUuid(String uuid) {
+        Long entrenadorId = TenantContext.getRequiredTenantId();
+
+        Alumno alumno = alumnoRepository
+                .findConResponsableByUuidAndEntrenadorIdAndDeletedAtIsNull(uuid, entrenadorId)
+                .orElseThrow(() -> new EntityNotFoundException("Alumno no encontrado con uuid: " + uuid));
+
+        alumno.setDeletedAt(LocalDateTime.now());
+        alumnoRepository.save(alumno);
+    }
+
+    private Alumno resolverResponsablePago(Long responsablePagoId, Long entrenadorId, Long alumnoActualId) {
+        if (responsablePagoId == null) {
+            return null;
+        }
+        if (alumnoActualId != null && responsablePagoId.equals(alumnoActualId)) {
+            throw new NegocioException(
+                    "Un alumno no puede asignarse a sí mismo como responsable de pago",
+                    HttpStatus.BAD_REQUEST
+            );
+        }
+        return alumnoRepository
+                .findByIdAndEntrenadorIdAndDeletedAtIsNull(responsablePagoId, entrenadorId)
+                .orElseThrow(() -> new NegocioException(
+                        "El responsable de pago con id " + responsablePagoId
+                                + " no existe o no pertenece al entrenador actual",
+                        HttpStatus.BAD_REQUEST
+                ));
     }
 
     private String normalizarTextoOpcional(String valor) {
